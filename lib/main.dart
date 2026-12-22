@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   runApp(const MyApp());
@@ -11,7 +11,7 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'Movie Tracker',
+      title: 'ReelBeli',
       theme: ThemeData(
         useMaterial3: true,
         brightness: Brightness.dark,
@@ -44,7 +44,7 @@ class _HomeScreenState extends State<HomeScreen> {
       appBar: AppBar(
         backgroundColor: Colors.black,
         title: const Text(
-          'Movie Tracker',
+          'ReelBeli',
           style: TextStyle(
             fontWeight: FontWeight.bold,
             color: Colors.redAccent,

@@ -1,4 +1,4 @@
-package io.github.neokuldeep.movie_tracker
+package io.github.neokuldeep.reelbeli
 
 import io.flutter.embedding.android.FlutterActivity
 
