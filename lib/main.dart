@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
-void main() {
-  runApp(const MyApp());
-}
+import 'screens/discover.dart';
+
+void main() => runApp(const MyApp());
 
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
@@ -10,81 +10,21 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      debugShowCheckedModeBanner: false,
       title: 'ReelBeli',
+      debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
-        brightness: Brightness.dark,
-        scaffoldBackgroundColor: Colors.black,
         colorScheme: ColorScheme.fromSeed(
-          seedColor: Colors.red,
+          seedColor: const Color(0xffff535b),
           brightness: Brightness.dark,
         ),
-      ),
-      home: const HomeScreen(),
-    );
-  }
-}
-
-class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
-
-  @override
-  State<HomeScreen> createState() => _HomeScreenState();
-}
-
-class _HomeScreenState extends State<HomeScreen> {
-  int selectedIndex = 0;
-
-  final List<String> pages = ['Home', 'Search', 'Watchlist', 'History'];
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Colors.black,
-        title: const Text(
-          'ReelBeli',
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-            color: Colors.redAccent,
-          ),
+        scaffoldBackgroundColor: Colors.black,
+        navigationBarTheme: const NavigationBarThemeData(
+          backgroundColor: Color(0xff101013),
+          indicatorColor: Color(0xff73252c),
         ),
       ),
-
-      body: Center(
-        child: Text(
-          pages[selectedIndex],
-          style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-        ),
-      ),
-
-      bottomNavigationBar: NavigationBar(
-        backgroundColor: const Color(0xFF111111),
-        indicatorColor: const Color(0xFF722222),
-        selectedIndex: selectedIndex,
-
-        onDestinationSelected: (index) {
-          setState(() {
-            selectedIndex = index;
-          });
-        },
-
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home),
-            label: 'Home',
-          ),
-          NavigationDestination(icon: Icon(Icons.search), label: 'Search'),
-          NavigationDestination(
-            icon: Icon(Icons.bookmark_outline),
-            selectedIcon: Icon(Icons.bookmark),
-            label: 'Watchlist',
-          ),
-          NavigationDestination(icon: Icon(Icons.history), label: 'History'),
-        ],
-      ),
+      home: const Discover(),
     );
   }
 }
