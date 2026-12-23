@@ -6,7 +6,9 @@ String normalize(String input) =>
 // Month-end dates clamp to the last day of the target month in UTC.
 DateTime expiresAt(DateTime time, {required bool changing}) {
   final d = time.toUtc();
-  if (changing) return d.add(const Duration(days: 7));
+  if (changing) {
+    return d.add(const Duration(days: 7));
+  }
   final last = DateTime.utc(d.year, d.month + 7, 0).day;
   return DateTime.utc(
     d.year,
@@ -32,7 +34,14 @@ const facts = [
   'why',
   'status',
 ];
+const extraSections = {
+  'previous': 'Earlier installments',
+  'universeRelease': 'Universe release order',
+  'universeStory': 'Universe story order',
+  'universeWatch': 'Universe essentials',
+};
 const sections = {
+  ...extraSections,
   'cast': 'Cast',
   'prequels': 'Prequels',
   'sequels': 'Sequels',
@@ -47,19 +56,23 @@ const statuses = ['released', 'ongoing', 'upcoming', 'unknown'];
 class Guide {
   final Map<String, String> info;
   final Map<String, List<String>> groups;
-  Guide._(this.info, this.groups);
+  final int? tmdbId;
+  Guide._(this.info, this.groups, this.tmdbId);
   String get title => info['title']!;
   String get type => info['type']!;
   String get year => info['year']!;
   bool get changing => info['status'] != 'released';
-  String get id => jsonEncode([
-    'ai',
-    normalize(title),
-    year,
-    type,
-    normalize(info['language']!),
-  ]);
-  String get payload => jsonEncode({...info, ...groups});
+  String get id => tmdbId != null
+      ? 'tmdb/$type/$tmdbId'
+      : jsonEncode([
+          'ai',
+          normalize(title),
+          year,
+          type,
+          normalize(info['language']!),
+        ]);
+  String get payload =>
+      jsonEncode({...info, ...groups, if (tmdbId != null) 'tmdbId': tmdbId});
 
   factory Guide.parse(Object? data) {
     if (data is! Map<String, dynamic>) {
@@ -83,6 +96,10 @@ class Guide {
     }
     final groups = <String, List<String>>{};
     for (final key in sections.keys) {
+      if (!data.containsKey(key) && extraSections.containsKey(key)) {
+        groups[key] = <String>[];
+        continue;
+      }
       final value = data[key];
       if (value is! List ||
           value.length > 60 ||
@@ -96,7 +113,12 @@ class Guide {
           .toSet()
           .toList();
     }
-    return Guide._(info, groups);
+    final external = data['tmdbId'];
+    return Guide._(
+      info,
+      groups,
+      external is int && external > 0 ? external : null,
+    );
   }
 }
 
@@ -107,10 +129,16 @@ class Lookup {
   Lookup(this.guide, {this.options = const [], this.savedAt});
   factory Lookup.parse(String text) {
     final json = jsonDecode(text);
-    if (json is! Map<String, dynamic>) throw const FormatException();
+    if (json is! Map<String, dynamic>) {
+      throw const FormatException();
+    }
     final matches = json['matches'];
-    if (matches is! List || matches.length > 1) throw const FormatException();
-    if (matches.isNotEmpty) return Lookup(Guide.parse(matches.single));
+    if (matches is! List || matches.length > 1) {
+      throw const FormatException();
+    }
+    if (matches.isNotEmpty) {
+      return Lookup(Guide.parse(matches.single));
+    }
     final other = json['options'];
     if (other is! List ||
         other.length > 6 ||

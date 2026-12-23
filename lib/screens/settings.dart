@@ -1,3 +1,5 @@
+import '../widgets/tmdb_panel.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../database/library.dart';
@@ -38,7 +40,9 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> action(Future<String> Function() work) async {
-    if (busy) return;
+    if (busy) {
+      return;
+    }
     setState(() => busy = true);
     try {
       note = await work();
@@ -47,7 +51,9 @@ class _SettingsPageState extends State<SettingsPage> {
     } catch (_) {
       note = 'Storage unavailable. Please retry.';
     }
-    if (mounted) setState(() => busy = false);
+    if (mounted) {
+      setState(() => busy = false);
+    }
   }
 
   @override
@@ -64,13 +70,14 @@ class _SettingsPageState extends State<SettingsPage> {
       child: ListView(
         padding: const EdgeInsets.all(20),
         children: [
+          const TmdbSettings(),
           Text(
-            'Gemini search',
+            'Gemini guides',
             style: Theme.of(context).textTheme.headlineSmall,
           ),
           const SizedBox(height: 8),
           const Text(
-            'Optional personal testing. On a cache miss or refresh, only your submitted query and the guide instructions go to Google. Your lists stay here. API quota or charges may apply.',
+            'Optional. Generating a guide sends the selected title, year, type, available TMDB collection names and guide instructions to Google. Movie search and mood picks do not call Gemini. API charges may apply.',
           ),
           const SizedBox(height: 16),
           Text(note, style: const TextStyle(color: Color(0xffff999e))),
@@ -117,10 +124,12 @@ class _SettingsPageState extends State<SettingsPage> {
                       return 'Model updated. Key unchanged.';
                     }
                     await widget.keys.update(input, engine, remember);
-                    if (mounted) keyInput.clear();
+                    if (mounted) {
+                      keyInput.clear();
+                    }
                     return remember
-                        ? 'Key stored in secure storage. Search to test.'
-                        : 'Session key ready. Search to test.';
+                        ? 'Key stored in secure storage. Generate a guide to test.'
+                        : 'Session key ready. Generate a guide to test.';
                   }),
             child: const Text('Save settings'),
           ),
@@ -129,7 +138,9 @@ class _SettingsPageState extends State<SettingsPage> {
                 ? null
                 : () => action(() async {
                     await widget.keys.forget();
-                    if (mounted) keyInput.clear();
+                    if (mounted) {
+                      keyInput.clear();
+                    }
                     return 'Key removed from ReelBeli.';
                   }),
             child: const Text('Remove key'),
@@ -147,7 +158,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     final clear = await showDialog<bool>(
                       context: context,
                       builder: (ctx) => AlertDialog(
-                        title: const Text('Clear AI search cache?'),
+                        title: const Text('Clear cached titles & AI guides?'),
                         content: const Text(
                           'Watchlist and History will stay. Future searches may need a new API request.',
                         ),
@@ -170,7 +181,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       });
                     }
                   },
-            child: const Text('Clear AI search cache'),
+            child: const Text('Clear cached titles & AI guides'),
           ),
         ],
       ),
