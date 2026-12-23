@@ -46,7 +46,16 @@ class Hit {
   final String name, year;
   final List<int> genres;
   final double score;
-  const Hit(this.id, this.tv, this.name, this.year, this.genres, this.score);
+  final String poster;
+  const Hit(
+    this.id,
+    this.tv,
+    this.name,
+    this.year,
+    this.genres,
+    this.score, {
+    this.poster = '',
+  });
   String get kind => tv ? 'tv' : 'movie';
   String get type => tv ? 'Series' : 'Movie';
   String get key => 'tmdb/$kind/$id';
@@ -76,6 +85,7 @@ class Hit {
       year,
       ids is List ? ids.whereType<int>().toList() : <int>[],
       (data['vote_average'] as num?)?.toDouble() ?? 0.0,
+      poster: textOf(data['poster_path']),
     );
   }
 }
@@ -129,6 +139,11 @@ class Pick {
   const Pick(this.hit, this.why, this.rank);
 }
 
+String familyOf(Hit hit) {
+  final first = hit.name.split(RegExp(r'[:–]| - ')).first;
+  return canonical(first.replaceFirst(RegExp(r'\s+(?:\d+|II|III|IV|V)$'), ''));
+}
+
 List<Pick> rankPicks(
   List<Hit> candidates,
   Iterable<TitleEntry> history,
@@ -141,32 +156,75 @@ List<Pick> rankPicks(
       .reversed
       .toList();
   final profile = <int, double>{};
-  final example = <int, String>{};
+  final examples = <int, List<String>>{};
   for (final (index, g) in seen.take(60).indexed) {
     for (final id in genreIds(g.info['genre']!)) {
       profile[id] = (profile[id] ?? 0.0) + 1 / (1 + index / 12);
-      example.putIfAbsent(id, () => g.title);
+      (examples[id] ??= []).add(g.title);
     }
   }
+  final pool = <String, Hit>{
+    for (final h in candidates)
+      if (!h.tv &&
+          h.genres.any(moods[mood]!.contains) &&
+          !seen.any((g) => sameWork(g, h)))
+        h.key: h,
+  };
   final result = <Pick>[];
-  for (final h in candidates) {
-    if (h.tv ||
-        seen.any((g) => sameWork(g, h)) ||
-        !h.genres.any(moods[mood]!.contains)) {
-      continue;
+  final families = <String, int>{};
+  final counts = <int, int>{};
+  final used = <String>{};
+  while (pool.isNotEmpty && result.length < 8) {
+    Hit? winner;
+    var best = double.negativeInfinity;
+    for (final h in pool.values) {
+      final ids = h.genres.toSet();
+      var score = h.score / 5;
+      for (final id in ids) {
+        final weight = profile[id] ?? 0.0;
+        score += 2 * weight / (1 + weight);
+        if (!moods[mood]!.contains(id)) {
+          score -= 0.55 * (counts[id] ?? 0);
+        }
+      }
+      score -= 3 * (families[familyOf(h)] ?? 0);
+      if (score > best) {
+        winner = h;
+        best = score;
+      }
     }
-    final shared = h.genres.where(profile.containsKey).toList()
+    if (winner == null) {
+      break;
+    }
+    final hit = winner;
+    pool.remove(hit.key);
+    final family = familyOf(hit);
+    families[family] = (families[family] ?? 0) + 1;
+    final shared = hit.genres.where(profile.containsKey).toList()
       ..sort((a, b) => profile[b]!.compareTo(profile[a]!));
-    final affinity = shared
+    String? reason;
+    for (final id in shared) {
+      for (final name in examples[id]!) {
+        if (used.add(name)) {
+          reason = '${genreNames[id]} like $name';
+          break;
+        }
+      }
+      if (reason != null) {
+        break;
+      }
+    }
+    for (final id in hit.genres) {
+      counts[id] = (counts[id] ?? 0) + 1;
+    }
+    final tags = hit.genres
+        .map((id) => genreNames[id])
+        .whereType<String>()
         .take(3)
-        .fold<double>(0, (total, id) => total + profile[id]!);
-    final why = shared.isEmpty
-        ? '$mood · Popular in this mood'
-        : '$mood · ${genreNames[shared.first]} like ${example[shared.first]}';
-    result.add(Pick(h, why, affinity + h.score / 20));
+        .join(' · ');
+    result.add(Pick(hit, reason ?? tags, best));
   }
-  result.sort((a, b) => b.rank.compareTo(a.rank));
-  return result.take(8).toList();
+  return result;
 }
 
 List<String> collectionOrder(List<TmdbRow> parts) {

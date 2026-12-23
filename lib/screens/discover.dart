@@ -1,4 +1,5 @@
 import '../models/guide.dart';
+import '../widgets/result_card.dart';
 import '../services/catalog.dart';
 import '../services/tmdb.dart';
 import '../widgets/hybrid_guide.dart';
@@ -366,53 +367,67 @@ class _DiscoverState extends State<Discover> {
       onTap: () => details(item),
       child: art(
         item,
-        Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                saved.contains(item) ? 'FROM YOUR WATCHLIST' : 'RECENT SEARCH',
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 1.8,
+        Stack(
+          children: [
+            if (item.guide != null)
+              Positioned.fill(
+                child: TmdbPanel(
+                  item.guide!,
+                  wide: true,
+                  fallback: const SizedBox.shrink(),
                 ),
               ),
-              if (item.guide != null)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  child: TmdbPanel(
-                    item.guide!,
-                    fallback: const SizedBox(width: 60, height: 56),
-                  ),
-                ),
-              Text(
-                item.title,
-                style: const TextStyle(
-                  fontWeight: FontWeight.w800,
-                  fontSize: 32,
-                  height: 1.15,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(meta(item)),
-              const SizedBox(height: 14),
-              const Row(
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'View details',
-                    style: TextStyle(
-                      color: accent,
-                      fontWeight: FontWeight.bold,
+                    saved.contains(item)
+                        ? 'FROM YOUR WATCHLIST'
+                        : 'RECENT SEARCH',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.8,
                     ),
                   ),
-                  SizedBox(width: 6),
-                  Icon(Icons.arrow_forward, color: accent, size: 18),
+                  if (item.guide != null)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: TmdbPanel(
+                        item.guide!,
+                        fallback: const SizedBox(width: 60, height: 56),
+                      ),
+                    ),
+                  Text(
+                    item.title,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 32,
+                      height: 1.15,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(meta(item)),
+                  const SizedBox(height: 14),
+                  const Row(
+                    children: [
+                      Text(
+                        'View details',
+                        style: TextStyle(
+                          color: accent,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      SizedBox(width: 6),
+                      Icon(Icons.arrow_forward, color: accent, size: 18),
+                    ],
+                  ),
                 ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     ),
@@ -581,12 +596,9 @@ class _DiscoverState extends State<Discover> {
                   child: Text(note, style: const TextStyle(color: accent)),
                 ),
               for (final hit in hits)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(hit.tv ? Icons.tv : Icons.movie_outlined),
-                  title: Text(hit.label),
-                  subtitle: Text(hit.type),
-                  trailing: const Icon(Icons.chevron_right),
+                ResultCard(
+                  hit,
+                  key: ValueKey('search/${hit.key}'),
                   onTap: looking || writing ? null : () => openHit(hit),
                 ),
               if (searched && !looking)

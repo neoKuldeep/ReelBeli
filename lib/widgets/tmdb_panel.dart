@@ -63,7 +63,7 @@ class _TmdbSettingsState extends State<TmdbSettings> {
       ),
       const SizedBox(height: 8),
       const Text(
-        'Connecting saves your token in secure storage. TMDB receives searches, selected title IDs and genre filters for mood picks. History is ranked on this phone. Related poster requests send the related title.',
+        'Connecting saves your token in secure storage. TMDB receives searches, selected title IDs and genre filters for mood picks. History is ranked on this phone. Posters and backdrops load from TMDB and are cached locally. Related poster requests send the related title.',
       ),
       const SizedBox(height: 12),
       TextField(
@@ -131,12 +131,13 @@ class _TmdbSettingsState extends State<TmdbSettings> {
 class TmdbPanel extends StatefulWidget {
   final Guide guide;
   final Widget? fallback;
-  final bool automatic;
+  final bool automatic, wide;
   const TmdbPanel(
     this.guide, {
     super.key,
     this.fallback,
     this.automatic = false,
+    this.wide = false,
   });
   @override
   State<TmdbPanel> createState() => _TmdbPanelState();
@@ -182,7 +183,12 @@ class _TmdbPanelState extends State<TmdbPanel> {
       note = '';
     });
     try {
-      final local = await Tmdb.read(guide);
+      final backdrop = widget.wide
+          ? await Tmdb.localArt('wide/${guide.id}')
+          : null;
+      final local = backdrop == null
+          ? await Tmdb.read(guide)
+          : <String, Object?>{'poster': backdrop};
       if (!mounted || version != current) {
         return;
       }
@@ -227,6 +233,36 @@ class _TmdbPanelState extends State<TmdbPanel> {
           height: 138,
           child: Icon(Icons.movie_outlined),
         );
+    if (widget.wide) {
+      if (image == null) {
+        return fallback;
+      }
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          Image.memory(
+            image,
+            fit: BoxFit.cover,
+            alignment: Alignment.topCenter,
+            errorBuilder: (context, error, stack) => fallback,
+          ),
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Color(0x99000000),
+                  Color(0x55000000),
+                  Color(0xf509080e),
+                ],
+                stops: [0, 0.28, 0.85],
+              ),
+            ),
+          ),
+        ],
+      );
+    }
     final art = image == null
         ? fallback
         : ClipRRect(

@@ -1,3 +1,5 @@
+import '../widgets/result_card.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../services/catalog.dart';
@@ -76,17 +78,16 @@ class _MoodPageState extends State<MoodPage> {
           ),
           const SizedBox(height: 14),
           const Text(
-            'TMDB receives genre filters. Your history stays on this phone.',
+            'TMDB receives genre filters and poster requests. Your history stays on this phone.',
             style: TextStyle(color: Colors.white70),
           ),
           if (busy) const LinearProgressIndicator(),
           if (note.isNotEmpty) Text(note),
           for (final pick in results)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(pick.hit.label),
-              subtitle: Text(pick.why),
-              trailing: const Icon(Icons.chevron_right),
+            ResultCard(
+              pick.hit,
+              key: ValueKey(pick.hit.key),
+              reason: pick.why,
               onTap: busy ? null : () => Navigator.pop(context, pick.hit),
             ),
           if (choice != null && !busy)
