@@ -1,3 +1,5 @@
+import '../widgets/tmdb_panel.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../database/library.dart';
@@ -135,6 +137,7 @@ class _SettingsPageState extends State<SettingsPage> {
             child: const Text('Remove key'),
           ),
           const Divider(height: 32),
+          const TmdbSettings(),
           Text('Local storage', style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 8),
           const Text(

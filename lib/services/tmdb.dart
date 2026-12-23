@@ -1,0 +1,192 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:sqflite/sqflite.dart';
+
+import '../models/guide.dart';
+
+typedef TmdbRow = Map<String, Object?>;
+
+String tmdbName(String s) => normalize(s).replaceAll('’', "'");
+
+TmdbRow? matchTmdb(List<dynamic> results, String title, String year, bool tv) {
+  final hits = results.whereType<TmdbRow>().where((r) {
+    final date = r[tv ? 'first_air_date' : 'release_date'];
+    final field = tv ? 'name' : 'title';
+    return r['id'] is int &&
+        r['adult'] != true &&
+        date is String &&
+        date.startsWith('$year-') &&
+        [
+          r[field],
+          r['original_$field'],
+        ].any((v) => v is String && tmdbName(v) == tmdbName(title));
+  }).toList();
+  return hits.length == 1 ? hits.single : null;
+}
+
+class TmdbProblem implements Exception {
+  final String message;
+  const TmdbProblem(this.message);
+}
+
+class Tmdb {
+  static final _vault = FlutterSecureStorage();
+  static const _key = 'reelbeli.tmdb.read.v1';
+  static Future<String?> token() => _vault.read(key: _key);
+  static Future<void> remove() => _vault.delete(key: _key);
+  static int _generation = 0;
+  static Future<Database> _open() => openDatabase(
+    'reelbeli_posters.db',
+    version: 1,
+    onCreate: (db, version) async {
+      await db.execute(
+        'CREATE TABLE cards (keyid TEXT PRIMARY KEY, saved INTEGER, tmdb INTEGER, imdb TEXT, score REAL, votes INTEGER, poster BLOB)',
+      );
+    },
+  );
+  static Future<void> clear() async {
+    _generation++;
+    await (await _open()).delete('cards');
+  }
+
+  static Future<TmdbRow?> read(Guide g) async {
+    final rows = await (await _open()).query(
+      'cards',
+      where: 'keyid=?',
+      whereArgs: [g.id],
+    );
+    return rows.isEmpty ? null : rows.first;
+  }
+
+  static Future<Uint8List> _get(Uri uri, {String? bearer}) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
+    Future<Uint8List> run() async {
+      final req = await client.getUrl(uri);
+      req.followRedirects = false;
+      if (bearer != null) {
+        req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $bearer');
+      }
+      final res = await req.close();
+      if (res.statusCode == 401 || res.statusCode == 403) {
+        throw const TmdbProblem(
+          'Access denied. Check your TMDB Read Access Token.',
+        );
+      }
+      if (res.statusCode == 429) {
+        throw const TmdbProblem('TMDB rate limit reached. Try later.');
+      }
+      if (res.statusCode != 200) {
+        throw TmdbProblem('TMDB HTTP ${res.statusCode}. Try later.');
+      }
+      if (bearer == null && res.headers.contentType?.primaryType != 'image') {
+        throw const FormatException();
+      }
+      final bytes = BytesBuilder(copy: false);
+      await for (final part in res) {
+        if (bytes.length + part.length > 900000) {
+          throw const FormatException();
+        }
+        bytes.add(part);
+      }
+      return bytes.takeBytes();
+    }
+
+    try {
+      return await run().timeout(const Duration(seconds: 12));
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  static Future<TmdbRow> _api(
+    String path,
+    String token, [
+    Map<String, String>? params,
+  ]) async {
+    final bytes = await _get(
+      Uri.https('api.themoviedb.org', '/3/$path', params),
+      bearer: token,
+    );
+    return jsonDecode(utf8.decode(bytes)) as TmdbRow;
+  }
+
+  static Future<void> verify(String input) async {
+    final value = input.trim();
+    if (value.isEmpty || RegExp(r'\s').hasMatch(value)) {
+      throw const TmdbProblem(
+        'Paste only the Read Access Token, without Bearer.',
+      );
+    }
+    final auth = await _api('authentication', value);
+    if (auth['success'] != true) {
+      throw const TmdbProblem('Token validation failed.');
+    }
+    await _vault.write(key: _key, value: value);
+  }
+
+  static Future<TmdbRow> fetch(Guide g, String credential) async {
+    final epoch = _generation;
+    final tv = g.type == 'Series';
+    final kind = tv ? 'tv' : 'movie';
+    final data = await _api('search/$kind', credential, {
+      'query': g.title,
+      'include_adult': 'false',
+      (tv ? 'first_air_date_year' : 'primary_release_year'): g.year,
+    });
+    final hit = matchTmdb(data['results'] as List, g.title, g.year, tv);
+    if (hit == null || data['total_pages'] != 1) {
+      throw const TmdbProblem('No unique TMDB match for this title and year.');
+    }
+    final id = hit['id'] as int;
+    String? imdb;
+    try {
+      final ext = await _api('$kind/$id/external_ids', credential);
+      final value = ext['imdb_id'];
+      if (value is String && RegExp(r'^tt[0-9]+$').hasMatch(value)) {
+        imdb = value;
+      }
+    } catch (_) {
+      /* Optional ID. */
+    }
+    Uint8List? poster;
+    final path = hit['poster_path'];
+    if (path is String &&
+        RegExp(r'^/[A-Za-z0-9_-]+\.(jpg|png|webp)$').hasMatch(path)) {
+      try {
+        poster = await _get(Uri.https('image.tmdb.org', '/t/p/w342$path'));
+      } catch (_) {
+        /* Keep the rating if the image host is unavailable. */
+      }
+    }
+    final db = await _open();
+    final previous = await read(g);
+    final same = previous?['tmdb'] == id;
+    final row = <String, Object?>{
+      'keyid': g.id,
+      'saved': DateTime.now().millisecondsSinceEpoch,
+      'tmdb': id,
+      'imdb': imdb ?? (same ? (previous?['imdb']) : null),
+      'score': (hit['vote_average'] as num?)?.toDouble(),
+      'votes': hit['vote_count'] as int? ?? 0,
+      'poster': poster ?? (same ? (previous?['poster']) : null),
+    };
+    await db.transaction((tx) async {
+      if (epoch != _generation) {
+        throw const TmdbProblem('Cache cleared.');
+      }
+      await tx.insert(
+        'cards',
+        row,
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      await tx.execute(
+        'DELETE FROM cards WHERE keyid NOT IN (SELECT keyid FROM cards ORDER BY saved DESC LIMIT 150)',
+      );
+    });
+    return row;
+  }
+}

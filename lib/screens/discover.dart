@@ -1,3 +1,5 @@
+import '../widgets/tmdb_panel.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../models/title_entry.dart';
@@ -189,6 +191,7 @@ class _DiscoverState extends State<Discover> {
               const SizedBox(height: 6),
               Text(meta(item), style: const TextStyle(color: accent)),
               const SizedBox(height: 18),
+              if (item.guide != null) TmdbPanel(item.guide!),
               Text(
                 item.reason,
                 style: const TextStyle(height: 1.55, fontSize: 16),
@@ -294,11 +297,17 @@ class _DiscoverState extends State<Discover> {
     ),
   );
 
-  Widget tile(TitleEntry item) => ListTile(
+  Widget tile(TitleEntry item, {bool submitted = false}) => ListTile(
     key: ValueKey(item.id),
     contentPadding: EdgeInsets.zero,
     onTap: () => details(item),
-    leading: art(item, const SizedBox.square(dimension: 52)),
+    leading: item.guide == null
+        ? art(item, const SizedBox.square(dimension: 52))
+        : TmdbPanel(
+            item.guide!,
+            automatic: submitted,
+            fallback: art(item, const SizedBox.square(dimension: 52)),
+          ),
     title: Text(
       item.title,
       style: const TextStyle(fontWeight: FontWeight.bold),
@@ -425,7 +434,7 @@ class _DiscoverState extends State<Discover> {
                   child: Text(note, style: const TextStyle(color: accent)),
                 ),
               if (guide != null) ...[
-                tile(TitleEntry.fromGuide(guide)),
+                tile(TitleEntry.fromGuide(guide), submitted: true),
                 TextButton.icon(
                   onPressed: looking || writing
                       ? null
