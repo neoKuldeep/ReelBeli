@@ -50,7 +50,12 @@ class Tmdb {
   );
   static Future<void> clear() async {
     _generation++;
-    await (await _open()).delete('cards');
+    final db = await _open();
+    await db.delete('cards');
+    await db.execute(
+      'CREATE TABLE IF NOT EXISTS browse (query TEXT PRIMARY KEY, saved INTEGER, payload TEXT)',
+    );
+    await db.delete('browse');
   }
 
   static Future<TmdbRow?> read(Guide g) async {
@@ -128,10 +133,101 @@ class Tmdb {
     await _vault.write(key: _key, value: value);
   }
 
+  static Future<String> _credential() async {
+    final key = await token();
+    if (key == null) {
+      throw const TmdbProblem('Connect TMDB in Settings first.');
+    }
+    return key;
+  }
+
+  static Future<TmdbRow> details(String kind, int id) async => _api(
+    '$kind/$id',
+    await _credential(),
+    {'append_to_response': 'credits,external_ids'},
+  );
+  static Future<TmdbRow> collection(int id) async =>
+      _api('collection/$id', await _credential());
+
+  static Future<TmdbRow> listing(
+    String path,
+    Map<String, String> params, {
+    bool refresh = false,
+  }) async {
+    final db = await _open();
+    final epoch = _generation;
+    await db.execute(
+      'CREATE TABLE IF NOT EXISTS browse (query TEXT PRIMARY KEY, saved INTEGER, payload TEXT)',
+    );
+    final signature = Map<String, String>.of(params)
+      ..remove('primary_release_date.lte');
+    if (signature.containsKey('query')) {
+      signature['query'] = normalize(signature['query']!);
+    }
+    final key = jsonEncode([path, signature]);
+    final rows = await db.query('browse', where: 'query=?', whereArgs: [key]);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    TmdbRow? old;
+    if (rows.isNotEmpty) {
+      old = jsonDecode(rows.first['payload'] as String) as TmdbRow;
+      if (!refresh &&
+          now - (rows.first['saved'] as int) <
+              const Duration(days: 1).inMilliseconds) {
+        return old;
+      }
+    }
+    try {
+      final response = await _api(path, await _credential(), params);
+      if (response['results'] is! List) {
+        throw const FormatException();
+      }
+      await db.transaction((tx) async {
+        if (epoch != _generation) {
+          return;
+        }
+        await tx.insert('browse', {
+          'query': key,
+          'saved': now,
+          'payload': jsonEncode(response),
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+        await tx.execute(
+          'DELETE FROM browse WHERE query NOT IN (SELECT query FROM browse ORDER BY saved DESC LIMIT 60)',
+        );
+      });
+      return response;
+    } catch (_) {
+      if (old != null && !refresh) {
+        return old;
+      }
+      rethrow;
+    }
+  }
+
+  static Future<TmdbRow> storeCard(Guide g, TmdbRow data) async {
+    final ext = data['external_ids'];
+    final imdb = ext is TmdbRow ? ext['imdb_id'] : data['imdb_id'];
+    return _save(
+      g,
+      data,
+      data['id'] as int,
+      imdb is String ? imdb : null,
+      _generation,
+    );
+  }
+
   static Future<TmdbRow> fetch(Guide g, String credential) async {
     final epoch = _generation;
     final tv = g.type == 'Series';
     final kind = tv ? 'tv' : 'movie';
+    if (g.tmdbId != null) {
+      final known = await _api('$kind/${g.tmdbId}', credential, {
+        'append_to_response': 'external_ids',
+      });
+      if (known['id'] != g.tmdbId) {
+        throw const TmdbProblem('TMDB ID mismatch.');
+      }
+      return storeCard(g, known);
+    }
     final data = await _api('search/$kind', credential, {
       'query': g.title,
       'include_adult': 'false',
@@ -152,6 +248,16 @@ class Tmdb {
     } catch (_) {
       /* Optional ID. */
     }
+    return _save(g, hit, id, imdb, epoch);
+  }
+
+  static Future<TmdbRow> _save(
+    Guide g,
+    TmdbRow hit,
+    int id,
+    String? imdb,
+    int epoch,
+  ) async {
     Uint8List? poster;
     final path = hit['poster_path'];
     if (path is String &&

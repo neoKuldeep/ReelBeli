@@ -58,12 +58,12 @@ class _TmdbSettingsState extends State<TmdbSettings> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       Text(
-        'TMDB posters & ratings',
+        'TMDB search & posters',
         style: Theme.of(context).textTheme.titleLarge,
       ),
       const SizedBox(height: 8),
       const Text(
-        'Connecting saves your token in secure storage. On a submitted search without a cached poster record, TMDB receives the matched title, year and type. Refresh sends them again. Browsing your lists stays local.',
+        'Connecting saves your token in secure storage. TMDB receives searches, selected title IDs and genre filters for mood picks. History is ranked on this phone. Related poster requests send the related title.',
       ),
       const SizedBox(height: 12),
       TextField(
@@ -115,7 +115,7 @@ class _TmdbSettingsState extends State<TmdbSettings> {
                 _changes.value++;
                 return 'TMDB cache cleared. Your lists are unchanged.';
               }),
-        child: const Text('Clear TMDB posters & ratings'),
+        child: const Text('Clear TMDB lists, posters & ratings'),
       ),
       const SizedBox(height: 12),
       const Text('Credits · The Movie Database'),

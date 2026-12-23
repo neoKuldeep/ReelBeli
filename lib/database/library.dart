@@ -40,7 +40,7 @@ class SqlLibrary implements Library {
     final rows = await db.query(
       'lookup_cache',
       columns: ['payload'],
-      where: 'expires > ?',
+      where: "expires > ? AND query NOT LIKE 'ai-guide/%'",
       whereArgs: [DateTime.now().millisecondsSinceEpoch],
       orderBy: 'fetched DESC',
       limit: 24,
@@ -98,7 +98,9 @@ class SqlLibrary implements Library {
       whereArgs: [normalize(query)],
       limit: 1,
     );
-    if (rows.isEmpty) return null;
+    if (rows.isEmpty) {
+      return null;
+    }
     final row = rows.first;
     if (!stale &&
         (row['expires'] as int) <= DateTime.now().millisecondsSinceEpoch) {
@@ -133,12 +135,14 @@ class SqlLibrary implements Library {
         where: 'expires <= ?',
         whereArgs: [now.millisecondsSinceEpoch],
       );
-      await txn.update(
-        'shelf',
-        {'snapshot': guide.payload},
-        where: 'id = ?',
-        whereArgs: [guide.id],
-      );
+      if (!query.startsWith('ai-guide/')) {
+        await txn.update(
+          'shelf',
+          {'snapshot': guide.payload},
+          where: 'id = ?',
+          whereArgs: [guide.id],
+        );
+      }
     });
   }
 

@@ -1,9 +1,14 @@
+import '../models/guide.dart';
+import '../services/catalog.dart';
+import '../services/tmdb.dart';
+import '../widgets/hybrid_guide.dart';
+import 'mood.dart';
 import '../widgets/tmdb_panel.dart';
 
 import 'package:material_ui/material_ui.dart';
 
 import '../models/title_entry.dart';
-import '../models/guide.dart';
+
 import '../database/library.dart';
 import '../services/gemini.dart';
 import '../widgets/guide_view.dart';
@@ -26,7 +31,7 @@ class _DiscoverState extends State<Discover> {
   final keys = Credentials();
   List<TitleEntry> recent = [];
   bool loading = true, failed = false, writing = false, looking = false;
-  Lookup? result;
+
   String note = '';
   final search = TextEditingController();
   int tab = 0;
@@ -43,7 +48,9 @@ class _DiscoverState extends State<Discover> {
     try {
       final rows = await widget.library.load();
       final fresh = await widget.library.recent();
-      if (!mounted) return;
+      if (!mounted) {
+        return;
+      }
       setState(() {
         recent = fresh;
         saved.clear();
@@ -71,12 +78,18 @@ class _DiscoverState extends State<Discover> {
     setState(() => writing = true);
     try {
       await widget.library.put(item, state);
-      if (!mounted) return;
+      if (!mounted) {
+        return;
+      }
       setState(() {
         saved.remove(item);
         watched.remove(item);
-        if (state == 'saved') saved.add(item);
-        if (state == 'watched') watched.add(item);
+        if (state == 'saved') {
+          saved.add(item);
+        }
+        if (state == 'watched') {
+          watched.add(item);
+        }
         pick = 0;
       });
     } catch (_) {
@@ -92,63 +105,80 @@ class _DiscoverState extends State<Discover> {
     }
   }
 
+  List<Hit> hits = [];
+  bool searched = false;
+
   Future<void> lookup({bool refresh = false}) async {
-    final query = search.text.trim();
-    if (query.length > 160) {
-      setState(() {
-        note = 'Use a title under 160 characters.';
-        result = null;
-      });
+    if (looking || writing) {
       return;
     }
-    if (looking || writing || query.isEmpty) return;
+    final query = search.text.trim();
+    if (query.isEmpty) {
+      return;
+    }
     FocusScope.of(context).unfocus();
     setState(() {
       looking = true;
       note = '';
-      result = null;
+      searched = true;
+      hits = [];
     });
     try {
-      final reply = await searchTitle(widget.library, query, (q) async {
-        final key = await keys.read();
-        if (key == null) {
-          throw const SearchFailure(
-            'Add your Gemini key in Settings to search online.',
-          );
-        }
-        await keys.loadModel();
-        return fetchGuide(q, key, keys.model);
-      }, refresh: refresh);
-      if (!mounted) return;
-      result = reply;
-      if (reply.guide == null) {
-        note = reply.options.isEmpty
-            ? 'No confident match. Try the title and year.'
-            : 'Choose the title you meant.';
-      } else {
-        note = reply.savedAt == null
-            ? 'Gemini · Saved on this phone'
-            : 'From cache · ${reply.savedAt.toString().split(" ").first}';
-        if (reply.savedAt == null) {
-          await restore();
-        }
+      if (query.length > 220) {
+        throw const TmdbProblem('Use a shorter title.');
       }
-    } on SearchFailure catch (e) {
+      hits = await Catalog.search(query, refresh: refresh);
+      note = hits.isEmpty
+          ? 'No matching TMDB titles. Try another spelling.'
+          : 'TMDB · Choose a title for details';
+    } on TmdbProblem catch (e) {
       note = e.message;
-      try {
-        result = await widget.library.cached(query, stale: true);
-        if (result != null) {
-          note += ' Showing the last saved copy. It may be outdated.';
-        }
-      } catch (_) {
-        note += ' Cache unavailable.';
-      }
     } catch (_) {
-      note = 'Could not access local storage. Check free space and retry.';
+      note = 'TMDB unavailable. Check saved results below.';
+    }
+    if (mounted) {
+      setState(() => looking = false);
+    }
+  }
+
+  Future<void> openHit(Hit hit) async {
+    if (looking || writing) {
+      return;
+    }
+    setState(() => looking = true);
+    TitleEntry? title;
+    try {
+      final g = await Catalog.open(hit, widget.library);
+      title = TitleEntry.fromGuide(g);
+      if (mounted) {
+        await restore();
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              e is TmdbProblem ? e.message : 'Could not load this title. Check your network and try again.',
+            ),
+          ),
+        );
+      }
     } finally {
       if (mounted) {
         setState(() => looking = false);
       }
+    }
+    if (mounted && title != null) {
+      details(title);
+    }
+  }
+
+  Future<void> mood() async {
+    final chosen = await Navigator.of(context).push<Hit>(
+      MaterialPageRoute<Hit>(builder: (_) => MoodPage(watched.toList())),
+    );
+    if (mounted && chosen != null) {
+      await openHit(chosen);
     }
   }
 
@@ -159,14 +189,16 @@ class _DiscoverState extends State<Discover> {
     if (mounted) {
       setState(() {
         note = '';
-        result = null;
+        hits = [];
+        searched = false;
       });
       await restore();
     }
   }
 
   void resetResult() => setState(() {
-    result = null;
+    hits = [];
+    searched = false;
     note = '';
   });
 
@@ -185,15 +217,26 @@ class _DiscoverState extends State<Discover> {
     if (writing || looking) {
       return;
     }
-    final seen = watched.contains(item);
-    final bookmarked = saved.contains(item);
+    final known = <TitleEntry>{...saved, ...watched}.where((v) {
+      final a = v.guide;
+      final b = item.guide;
+      if (a == null || b == null) {
+        return v.id == item.id;
+      }
+      return a.tmdbId != null && b.tmdbId != null
+          ? v.id == item.id
+          : matchesGuide(a, b);
+    }).toList();
+    final stored = known.length == 1 ? known.single : item;
+    final seen = watched.contains(stored);
+    final bookmarked = saved.contains(stored);
     final guide = item.guide;
     Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
         builder: (page) {
           void update(String? next) {
             Navigator.pop(page);
-            change(item, next);
+            change(stored, next);
           }
 
           void prepareSearch(String text) {
@@ -204,8 +247,9 @@ class _DiscoverState extends State<Discover> {
             search.text = text;
             setState(() {
               tab = 1;
-              result = null;
-              note = 'Check the title, then tap Search with Gemini.';
+              hits = [];
+              searched = false;
+              note = 'Check the title, then tap Search TMDB.';
             });
           }
 
@@ -271,7 +315,14 @@ class _DiscoverState extends State<Discover> {
                           label: Text(seen ? 'Mark unwatched' : 'Mark watched'),
                           onPressed: () => update(seen ? null : 'watched'),
                         ),
-                        if (guide != null)
+                        if (guide != null && guide.tmdbId != null)
+                          HybridGuide(
+                            guide,
+                            widget.library,
+                            keys,
+                            prepareSearch,
+                          )
+                        else if (guide != null)
                           GuideView(guide, onSearch: prepareSearch)
                         else
                           Padding(
@@ -350,7 +401,7 @@ class _DiscoverState extends State<Discover> {
               const Row(
                 children: [
                   Text(
-                    'Why watch?',
+                    'View details',
                     style: TextStyle(
                       color: accent,
                       fontWeight: FontWeight.bold,
@@ -367,7 +418,7 @@ class _DiscoverState extends State<Discover> {
     ),
   );
 
-  Widget tile(TitleEntry item, {bool submitted = false}) => ListTile(
+  Widget tile(TitleEntry item) => ListTile(
     key: ValueKey(item.id),
     contentPadding: EdgeInsets.zero,
     onTap: () => details(item),
@@ -375,14 +426,20 @@ class _DiscoverState extends State<Discover> {
         ? art(item, const SizedBox.square(dimension: 52))
         : TmdbPanel(
             item.guide!,
-            automatic: submitted,
             fallback: art(item, const SizedBox.square(dimension: 52)),
           ),
     title: Text(
       item.title,
       style: const TextStyle(fontWeight: FontWeight.bold),
     ),
-    subtitle: Text((item.guide == null ? 'Demo · ' : 'AI · ') + meta(item)),
+    subtitle: Text(
+      (item.guide == null
+              ? 'Demo · '
+              : item.guide!.tmdbId != null
+              ? 'TMDB · '
+              : 'AI · ') +
+          meta(item),
+    ),
     trailing: Icon(
       watched.contains(item)
           ? Icons.check_circle_outline
@@ -408,15 +465,31 @@ class _DiscoverState extends State<Discover> {
       );
     }
     final query = search.text.trim().toLowerCase();
-    final guide = result?.guide;
+
     final local = <TitleEntry>{...saved, ...watched, ...recent};
+    bool alreadySeen(TitleEntry entry) {
+      if (watched.contains(entry)) {
+        return true;
+      }
+      final g = entry.guide;
+      if (g == null) {
+        return false;
+      }
+      return watched.any((w) {
+        final other = w.guide;
+        return other != null &&
+            (other.tmdbId == null || g.tmdbId == null) &&
+            matchesGuide(g, other);
+      });
+    }
+
     final items = switch (tab) {
       0 =>
         {...saved, ...recent}
             .where(
               (item) =>
                   item.guide != null &&
-                  !watched.contains(item) &&
+                  !alreadySeen(item) &&
                   (filter == 'All' || item.type == filter),
             )
             .toList(),
@@ -495,40 +568,43 @@ class _DiscoverState extends State<Discover> {
                 onPressed: looking || writing || query.isEmpty
                     ? null
                     : () => lookup(),
-                icon: const Icon(Icons.auto_awesome),
-                label: const Text('Search with Gemini'),
+                icon: const Icon(Icons.search),
+                label: const Text('Search TMDB'),
               ),
               const Text(
-                'Typing filters local titles. Submit to check the cache, then ask Google if needed.',
+                'Typing filters this phone. Submit to search TMDB. AI guides are optional.',
                 style: TextStyle(fontSize: 12, color: Colors.white70),
               ),
               if (note.isNotEmpty)
                 Padding(
-                  padding: const EdgeInsets.only(top: 14),
+                  padding: const EdgeInsets.only(top: 12),
                   child: Text(note, style: const TextStyle(color: accent)),
                 ),
-              if (guide != null) ...[
-                tile(TitleEntry.fromGuide(guide), submitted: true),
-                TextButton.icon(
-                  onPressed: looking || writing
-                      ? null
-                      : () => lookup(refresh: true),
-                  icon: const Icon(Icons.refresh),
-                  label: const Text('Refresh from Gemini'),
+              for (final hit in hits)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(hit.tv ? Icons.tv : Icons.movie_outlined),
+                  title: Text(hit.label),
+                  subtitle: Text(hit.type),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: looking || writing ? null : () => openHit(hit),
                 ),
-              ],
-              for (final option in result?.options ?? const <String>[])
-                OutlinedButton(
-                  onPressed: () {
-                    search.text = option;
-                    lookup();
-                  },
-                  child: Text(option),
+              if (searched && !looking)
+                TextButton(
+                  onPressed: () => lookup(refresh: true),
+                  child: const Text('Refresh TMDB results'),
                 ),
               const Divider(height: 30),
               const Text('On this phone'),
             ],
             if (tab == 0) ...[
+              FilledButton.tonalIcon(
+                key: const Key('mood'),
+                onPressed: looking || writing ? null : mood,
+                icon: const Icon(Icons.tune),
+                label: const Text('Pick for my mood'),
+              ),
+              const SizedBox(height: 12),
               const Text(
                 'From your watchlist and recent searches',
                 style: TextStyle(color: Colors.white70),
@@ -575,17 +651,13 @@ class _DiscoverState extends State<Discover> {
                   ),
                 ),
             ],
-            if (items.isEmpty && (tab != 1 || (result == null && !looking)))
+            if (items.isEmpty && (tab != 1 || (hits.isEmpty && !looking)))
               Padding(
                 padding: const EdgeInsets.only(top: 32),
                 child: Text(empty[tab]),
               ),
             for (final item in items)
-              if ((tab != 0 || item != current) &&
-                  (tab != 1 ||
-                      guide == null ||
-                      item.id != TitleEntry.fromGuide(guide).id))
-                tile(item),
+              if (tab != 0 || item != current) tile(item),
           ],
         ),
       ),
