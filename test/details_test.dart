@@ -4,11 +4,11 @@ import 'package:reelbeli/models/guide.dart';
 import 'package:reelbeli/widgets/guide_view.dart';
 import 'package:reelbeli/main.dart';
 
-import 'fake_library.dart';
+import 'seed_library.dart';
 
 void main() {
   testWidgets('Full screen Back returns to discovery', (tester) async {
-    await tester.pumpWidget(MyApp(library: FakeLibrary()));
+    await tester.pumpWidget(MyApp(library: seededLibrary()));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('feature')));
     await tester.pumpAndSettle();

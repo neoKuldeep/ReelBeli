@@ -24,6 +24,7 @@ class _DiscoverState extends State<Discover> {
   final saved = <TitleEntry>{};
   final watched = <TitleEntry>{};
   final keys = Credentials();
+  List<TitleEntry> recent = [];
   bool loading = true, failed = false, writing = false, looking = false;
   Lookup? result;
   String note = '';
@@ -41,8 +42,10 @@ class _DiscoverState extends State<Discover> {
   Future<void> restore() async {
     try {
       final rows = await widget.library.load();
+      final fresh = await widget.library.recent();
       if (!mounted) return;
       setState(() {
+        recent = fresh;
         saved.clear();
         watched.clear();
         rows.forEach((title, state) {
@@ -62,7 +65,9 @@ class _DiscoverState extends State<Discover> {
   }
 
   Future<void> change(TitleEntry item, String? state) async {
-    if (writing) return;
+    if (writing) {
+      return;
+    }
     setState(() => writing = true);
     try {
       await widget.library.put(item, state);
@@ -81,7 +86,9 @@ class _DiscoverState extends State<Discover> {
         );
       }
     } finally {
-      if (mounted) setState(() => writing = false);
+      if (mounted) {
+        setState(() => writing = false);
+      }
     }
   }
 
@@ -122,7 +129,9 @@ class _DiscoverState extends State<Discover> {
         note = reply.savedAt == null
             ? 'Gemini · Saved on this phone'
             : 'From cache · ${reply.savedAt.toString().split(" ").first}';
-        if (reply.savedAt == null) await restore();
+        if (reply.savedAt == null) {
+          await restore();
+        }
       }
     } on SearchFailure catch (e) {
       note = e.message;
@@ -137,7 +146,9 @@ class _DiscoverState extends State<Discover> {
     } catch (_) {
       note = 'Could not access local storage. Check free space and retry.';
     } finally {
-      if (mounted) setState(() => looking = false);
+      if (mounted) {
+        setState(() => looking = false);
+      }
     }
   }
 
@@ -150,6 +161,7 @@ class _DiscoverState extends State<Discover> {
         note = '';
         result = null;
       });
+      await restore();
     }
   }
 
@@ -309,14 +321,21 @@ class _DiscoverState extends State<Discover> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                item.guide == null ? 'DEMO PICK' : 'FROM YOUR WATCHLIST',
+                saved.contains(item) ? 'FROM YOUR WATCHLIST' : 'RECENT SEARCH',
                 style: const TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 1.8,
                 ),
               ),
-              const SizedBox(height: 96),
+              if (item.guide != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: TmdbPanel(
+                    item.guide!,
+                    fallback: const SizedBox(width: 60, height: 56),
+                  ),
+                ),
               Text(
                 item.title,
                 style: const TextStyle(
@@ -390,12 +409,13 @@ class _DiscoverState extends State<Discover> {
     }
     final query = search.text.trim().toLowerCase();
     final guide = result?.guide;
-    final local = <TitleEntry>{...saved, ...watched, ...catalog};
+    final local = <TitleEntry>{...saved, ...watched, ...recent};
     final items = switch (tab) {
       0 =>
-        {...saved, ...catalog}
+        {...saved, ...recent}
             .where(
               (item) =>
+                  item.guide != null &&
                   !watched.contains(item) &&
                   (filter == 'All' || item.type == filter),
             )
@@ -404,8 +424,11 @@ class _DiscoverState extends State<Discover> {
         local
             .where(
               (item) =>
-                  item.title.toLowerCase().contains(query) ||
-                  item.genre.toLowerCase().contains(query),
+                  item.guide != null &&
+                  (item.title.toLowerCase().contains(query) ||
+                      item.genre.toLowerCase().contains(query) ||
+                      normalize('${item.title} (${item.guide!.year})')
+                          .contains(query)),
             )
             .toList(),
       2 => saved.toList().reversed.toList(),
@@ -413,7 +436,7 @@ class _DiscoverState extends State<Discover> {
     };
     final current = items.isEmpty ? null : items[pick % items.length];
     const empty = [
-      'All caught up. Try another filter or revisit History.',
+      'No unwatched picks here yet. Search for a title or try another filter.',
       'No matches on this phone.',
       'Open a title and tap Add to watchlist to save it here.',
       'Tap Mark watched on a title to see it here.',
@@ -503,11 +526,11 @@ class _DiscoverState extends State<Discover> {
                   child: Text(option),
                 ),
               const Divider(height: 30),
-              const Text('On this phone • includes 6 demo titles'),
+              const Text('On this phone'),
             ],
             if (tab == 0) ...[
               const Text(
-                'Watchlist picks & fictional demos',
+                'From your watchlist and recent searches',
                 style: TextStyle(color: Colors.white70),
               ),
               Wrap(
@@ -526,7 +549,15 @@ class _DiscoverState extends State<Discover> {
                 ],
               ),
               const SizedBox(height: 12),
-              if (current != null) feature(current),
+              if (current != null)
+                feature(current)
+              else
+                FilledButton.icon(
+                  key: const Key('start-search'),
+                  onPressed: () => switchTab(1),
+                  icon: const Icon(Icons.search),
+                  label: const Text('Find a movie or series'),
+                ),
               if (items.length > 1)
                 OutlinedButton.icon(
                   key: const Key('next'),

@@ -79,10 +79,23 @@ If ambiguous, return empty matches and up to five real options as Title (Year) M
 For unknown titles return both arrays empty. Otherwise return one match, options empty.
 Use original release year (four digits), director or showrunner as creator, runtime or seasons as length.
 Use released for completed works, ongoing for active shows. Summary and why are short and spoiler-free.
-Cast is a short list. Label entries in relationship lists with title and year. Distinguish direct sequels,
-prequels, spin-offs, release order, in-universe story order and recommended viewing order.
-Include the selected work in franchise orders, sort release by date and never infer sequels from dates alone.
-Use empty arrays for uncertain relationships or standalones. Suggest up to five similar titles.
+Use upcoming only for confirmed future releases and unknown for uncertain status. Cast is up to eight people.
+For every title in any list other than cast use exactly Title (YYYY) with original title punctuation, no notes or numbering.
+For a series use the series premiere year and one entry per series. Never include people in title lists.
+Scope 1 is the selected title's own series or direct film franchise, excluding unrelated crossovers and reboots.
+previous: earlier installments in that series. prequels: later-produced works set earlier in its narrative.
+Do not classify earlier installments as prequels merely because they came out first.
+sequels: direct follow-ups. spinoffs: separate works following related characters. Do not list rumors.
+release: core installments by original release date. story: same continuity in narrative order if reliable.
+watch: recommended first viewing, favor spoiler-safe release order. Identical orders are allowed.
+Scope 2 is only for a larger established shared universe spanning distinct series in the same continuity.
+universeRelease: a wider release timeline. universeStory: wider narrative timeline where known.
+universeWatch: concise first-time viewing path with the necessary connected stories.
+For example an Avengers film has the Avengers series as its core and the MCU as its larger universe.
+Do not combine unrelated adaptations or alternate continuities. Leave all universe arrays empty if no larger universe applies.
+Include the selected title exactly once in every non-empty order using the same title and year as the main result.
+Use up to 30 entries per order. For large universes select the most relevant connected titles. Do not guess.
+Use empty arrays for standalones or uncertain links. Give up to five similar picks outside the core franchise.
 Never invent data. Use empty strings for unknown optional facts. No images, links, ratings or markdown.
 ''',
         },

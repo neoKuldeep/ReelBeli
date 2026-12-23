@@ -32,7 +32,14 @@ const facts = [
   'why',
   'status',
 ];
+const extraSections = {
+  'previous': 'Earlier installments',
+  'universeRelease': 'Universe release order',
+  'universeStory': 'Universe story order',
+  'universeWatch': 'Universe essentials',
+};
 const sections = {
+  ...extraSections,
   'cast': 'Cast',
   'prequels': 'Prequels',
   'sequels': 'Sequels',
@@ -83,6 +90,10 @@ class Guide {
     }
     final groups = <String, List<String>>{};
     for (final key in sections.keys) {
+      if (!data.containsKey(key) && extraSections.containsKey(key)) {
+        groups[key] = <String>[];
+        continue;
+      }
       final value = data[key];
       if (value is! List ||
           value.length > 60 ||

@@ -184,9 +184,107 @@ class Tmdb {
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
       await tx.execute(
-        'DELETE FROM cards WHERE keyid NOT IN (SELECT keyid FROM cards ORDER BY saved DESC LIMIT 150)',
+        "DELETE FROM cards WHERE keyid NOT LIKE 'related:%' AND keyid NOT IN (SELECT keyid FROM cards WHERE keyid NOT LIKE 'related:%' ORDER BY saved DESC LIMIT 150)",
       );
     });
     return row;
   }
+
+  static String _relatedKey(String line) => 'related:${normalize(line)}';
+
+  static Future<Map<String, Uint8List>> cachedPosters(Set<String> lines) async {
+    if (lines.isEmpty) {
+      return {};
+    }
+    final keys = {for (final line in lines) _relatedKey(line): line};
+    final db = await _open();
+    final slots = List.filled(keys.length, '?').join(',');
+    final rows = await db.query(
+      'cards',
+      columns: ['keyid', 'poster'],
+      where: 'keyid IN ($slots)',
+      whereArgs: keys.keys.toList(),
+    );
+    return {
+      for (final row in rows)
+        if (row['poster'] is Uint8List)
+          (keys[row['keyid']]!): row['poster'] as Uint8List,
+    };
+  }
+
+  static Future<Uint8List?> related(String line, {bool online = false}) async {
+    final epoch = _generation;
+    final parts = relatedParts(line);
+    if (parts == null) {
+      return null;
+    }
+    final db = await _open();
+    final key = _relatedKey(line);
+    final cached = await db.query(
+      'cards',
+      columns: ['poster'],
+      where: 'keyid=?',
+      whereArgs: [key],
+    );
+    if (cached.isNotEmpty) {
+      return cached.first['poster'] as Uint8List?;
+    }
+    if (!online) {
+      return null;
+    }
+    final credential = await token();
+    if (credential == null) {
+      throw const TmdbProblem('Connect TMDB in Settings first.');
+    }
+    final data = await _api('search/multi', credential, {
+      'query': parts.$1,
+      'include_adult': 'false',
+    });
+    final hit = matchRelated(data, parts.$1, parts.$2);
+    final path = hit?['poster_path'];
+    if (path is! String ||
+        !RegExp(r'^/[A-Za-z0-9_-]+\.(jpg|png|webp)$').hasMatch(path)) {
+      throw const TmdbProblem(
+        'No clear poster match. Tap the title to search.',
+      );
+    }
+    final bytes = await _get(Uri.https('image.tmdb.org', '/t/p/w154$path'));
+    await db.transaction((tx) async {
+      if (epoch != _generation) {
+        throw const TmdbProblem('Cache cleared.');
+      }
+      await tx.insert('cards', {
+        'keyid': key,
+        'saved': DateTime.now().millisecondsSinceEpoch,
+        'poster': bytes,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      await tx.execute(
+        "DELETE FROM cards WHERE keyid LIKE 'related:%' AND keyid NOT IN (SELECT keyid FROM cards WHERE keyid LIKE 'related:%' ORDER BY saved DESC LIMIT 120)",
+      );
+    });
+    return bytes;
+  }
+}
+
+(String, String)? relatedParts(String line) {
+  final m = RegExp(r'^(.{1,152}) \(([12][0-9]{3})\)$').firstMatch(line.trim());
+  return m == null ? null : (m[1]!, m[2]!);
+}
+
+TmdbRow? matchRelated(TmdbRow response, String title, String year) {
+  final list = response['results'];
+  if (response['total_pages'] != 1 || list is! List) {
+    return null;
+  }
+  final matches = <TmdbRow>[];
+  for (final entry in list.whereType<TmdbRow>()) {
+    final type = entry['media_type'];
+    if (type != 'movie' && type != 'tv') {
+      continue;
+    }
+    if (matchTmdb([entry], title, year, type == 'tv') != null) {
+      matches.add(entry);
+    }
+  }
+  return matches.length == 1 ? matches.single : null;
 }

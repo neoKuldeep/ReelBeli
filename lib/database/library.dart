@@ -9,6 +9,7 @@ typedef Shelf = Map<TitleEntry, String>;
 
 abstract class Library {
   Future<Shelf> load();
+  Future<List<TitleEntry>> recent();
   Future<void> put(TitleEntry item, String? state);
   Future<Lookup?> cached(String query, {bool stale = false});
   Future<void> cache(String query, Guide guide);
@@ -31,6 +32,32 @@ class SqlLibrary implements Library {
           fetched INTEGER NOT NULL, expires INTEGER NOT NULL)''');
       },
     );
+  }
+
+  @override
+  Future<List<TitleEntry>> recent() async {
+    final db = await database();
+    final rows = await db.query(
+      'lookup_cache',
+      columns: ['payload'],
+      where: 'expires > ?',
+      whereArgs: [DateTime.now().millisecondsSinceEpoch],
+      orderBy: 'fetched DESC',
+      limit: 24,
+    );
+    final titles = <TitleEntry>{};
+    for (final row in rows) {
+      try {
+        titles.add(
+          TitleEntry.fromGuide(
+            Guide.parse(jsonDecode(row['payload'] as String)),
+          ),
+        );
+      } on FormatException {
+        continue;
+      }
+    }
+    return titles.toList();
   }
 
   @override
