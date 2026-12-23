@@ -59,3 +59,5 @@ key.properties
 *.key
 secrets.json
 secrets.properties
+
+/android/build/
