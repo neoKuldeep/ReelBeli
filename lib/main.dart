@@ -1,11 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'screens/discover.dart';
+import 'database/library.dart';
 
-void main() => runApp(const MyApp());
+void main() => runApp(MyApp(library: SqlLibrary()));
 
 class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+  final Library library;
+  const MyApp({required this.library, super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -24,7 +26,7 @@ class MyApp extends StatelessWidget {
           indicatorColor: Color(0xff73252c),
         ),
       ),
-      home: const Discover(),
+      home: Discover(library),
     );
   }
 }

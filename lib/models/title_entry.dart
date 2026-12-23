@@ -1,15 +1,33 @@
+import 'guide.dart';
+
 // Fictional sample data. No API keys, network calls or external assets.
 class TitleEntry {
   final String title, type, genre, length, reason;
   final int color;
+  final Guide? guide;
+  String get id => guide?.id ?? 'demo:$title';
+  factory TitleEntry.fromGuide(Guide g) => TitleEntry(
+    g.title,
+    g.type,
+    g.info['genre']!,
+    g.info['length']!,
+    g.info['why']!,
+    g.type == 'Movie' ? 0xff9e373c : 0xff295fa7,
+    guide: g,
+  );
+  @override
+  bool operator ==(Object other) => other is TitleEntry && other.id == id;
+  @override
+  int get hashCode => id.hashCode;
   const TitleEntry(
     this.title,
     this.type,
     this.genre,
     this.length,
     this.reason,
-    this.color,
-  );
+    this.color, {
+    this.guide,
+  });
 }
 
 const catalog = [
