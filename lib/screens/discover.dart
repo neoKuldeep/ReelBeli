@@ -170,62 +170,113 @@ class _DiscoverState extends State<Discover> {
   }
 
   void details(TitleEntry item) {
-    if (writing || looking) return;
+    if (writing || looking) {
+      return;
+    }
     final seen = watched.contains(item);
     final bookmarked = saved.contains(item);
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (sheet) => SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(22, 0, 22, 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                item.title,
-                style: Theme.of(context).textTheme.headlineMedium,
-              ),
-              const SizedBox(height: 6),
-              Text(meta(item), style: const TextStyle(color: accent)),
-              const SizedBox(height: 18),
-              if (item.guide != null) TmdbPanel(item.guide!),
-              Text(
-                item.reason,
-                style: const TextStyle(height: 1.55, fontSize: 16),
-              ),
-              const SizedBox(height: 22),
-              if (!seen)
-                FilledButton.icon(
-                  key: const Key('save'),
-                  icon: Icon(
-                    bookmarked
-                        ? Icons.bookmark_remove
-                        : Icons.bookmark_add_outlined,
-                  ),
-                  label: Text(
-                    bookmarked ? 'Remove from watchlist' : 'Add to watchlist',
-                  ),
-                  onPressed: () {
-                    Navigator.pop(sheet);
-                    change(item, bookmarked ? null : 'saved');
-                  },
+    final guide = item.guide;
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (page) {
+          void update(String? next) {
+            Navigator.pop(page);
+            change(item, next);
+          }
+
+          void prepareSearch(String text) {
+            Navigator.pop(page);
+            if (!mounted) {
+              return;
+            }
+            search.text = text;
+            setState(() {
+              tab = 1;
+              result = null;
+              note = 'Check the title, then tap Search with Gemini.';
+            });
+          }
+
+          return Scaffold(
+            key: const Key('details-page'),
+            appBar: AppBar(
+              backgroundColor: Colors.black,
+              title: Text(
+                guide == null ? 'Demo title' : item.type,
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.bold,
                 ),
-              OutlinedButton.icon(
-                key: const Key('watched'),
-                icon: Icon(seen ? Icons.undo : Icons.done),
-                label: Text(seen ? 'Mark unwatched' : 'Mark watched'),
-                onPressed: () {
-                  Navigator.pop(sheet);
-                  change(item, seen ? null : 'watched');
-                },
               ),
-              if (item.guide != null) GuideView(item.guide!),
-            ],
-          ),
-        ),
+            ),
+            body: SafeArea(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 36),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 640),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          item.title,
+                          style: const TextStyle(
+                            fontSize: 30,
+                            height: 1.1,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          meta(item),
+                          style: const TextStyle(color: Color(0xffffa5ab)),
+                        ),
+                        const SizedBox(height: 18),
+                        if (guide != null)
+                          TmdbPanel(guide)
+                        else
+                          art(item, const SizedBox(height: 100)),
+                        const SizedBox(height: 10),
+                        if (!seen)
+                          FilledButton.icon(
+                            key: const Key('save'),
+                            icon: Icon(
+                              bookmarked
+                                  ? Icons.bookmark_remove
+                                  : Icons.bookmark_add_outlined,
+                            ),
+                            label: Text(
+                              bookmarked
+                                  ? 'Remove from watchlist'
+                                  : 'Add to watchlist',
+                            ),
+                            onPressed: () =>
+                                update(bookmarked ? null : 'saved'),
+                          ),
+                        OutlinedButton.icon(
+                          key: const Key('watched'),
+                          icon: Icon(seen ? Icons.undo : Icons.done),
+                          label: Text(seen ? 'Mark unwatched' : 'Mark watched'),
+                          onPressed: () => update(seen ? null : 'watched'),
+                        ),
+                        if (guide != null)
+                          GuideView(guide, onSearch: prepareSearch)
+                        else
+                          Padding(
+                            padding: const EdgeInsets.only(top: 18),
+                            child: Text(
+                              item.reason,
+                              style: const TextStyle(height: 1.5),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
       ),
     );
   }
